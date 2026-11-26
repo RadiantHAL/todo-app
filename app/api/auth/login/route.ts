@@ -20,13 +20,14 @@ const registerSchema = z.object({
     .max(100, "Password must be at most 100 characters"),
 });
 export async function POST(req: Request) {
-  const rawBody = await req.json();
-  const body = registerSchema.safeParse(rawBody);
-  if (!body.success) {
-    return NextResponse.json({ message: body.error.issues }, { status: 400 });
-  }
-  const { identifier, password } = body.data;
-  const [user] = await db
+  try{
+    const rawBody = await req.json();
+    const body = registerSchema.safeParse(rawBody);
+    if (!body.success) {
+      return NextResponse.json({ message: body.error.issues }, { status: 400 });
+    }
+    const { identifier, password } = body.data;
+    const [user] = await db
     .select()
     .from(users)
     .where(
@@ -36,43 +37,51 @@ export async function POST(req: Request) {
       ),
     )
     .limit(1);
-  if (!user) {
+    if (!user) {
+      return NextResponse.json(
+        { message: "Invalid credentials" },
+        { status: 401 },
+      );
+    }
+    const isPasswordValid = await bcrypt.compare(password, user.password);
+    if (!isPasswordValid) {
+      return NextResponse.json(
+        { message: "Invalid credentials" },
+        { status: 401 },
+      );
+    }
+    const accessToken = generateAccessToken(user.id);
+    const refreshToken = generateRefreshToken(user.id);
+    const cookieStore = await cookies();
+    const isProduction = process.env.NODE_ENV === "production";
+    cookieStore.set("accessToken", accessToken, {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: "lax",
+      maxAge: 60 * 15,
+      path: "/",
+    });
+    cookieStore.set("refreshToken", refreshToken, {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: "lax",
+      maxAge: 60 * 60 * 24 * 7,
+      path: "/",
+    });
     return NextResponse.json(
-      { message: "Invalid credentials" },
-      { status: 401 },
+      {
+        success: true,
+        message: "Login successful",
+        user: { id: user.id, username: user.username, email: user.email },
+      },
+      { status: 200 },
     );
   }
-  const isPasswordValid = await bcrypt.compare(password, user.password);
-  if (!isPasswordValid) {
+  catch(error){
+    console.error("API Error:", error);
     return NextResponse.json(
-      { message: "Invalid credentials" },
-      { status: 401 },
-    );
+        { error: "Internal Server Error" },
+        { status: 500 }
+    )
   }
-  const accessToken = generateAccessToken(user.id);
-  const refreshToken = generateRefreshToken(user.id);
-  const cookieStore = await cookies();
-  const isProduction = process.env.NODE_ENV === "production";
-  cookieStore.set("accessToken", accessToken, {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: "lax",
-    maxAge: 60 * 15,
-    path: "/",
-  });
-  cookieStore.set("refreshToken", refreshToken, {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 7,
-    path: "/",
-  });
-  return NextResponse.json(
-    {
-      success: true,
-      message: "Login successful",
-      user: { id: user.id, username: user.username, email: user.email },
-    },
-    { status: 200 },
-  );
 }
