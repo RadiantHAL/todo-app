@@ -1,7 +1,7 @@
 import {createSlice,PayloadAction} from '@reduxjs/toolkit'
 export interface AuthUser{
     id:number,
-    name:string,
+    username:string,
     email:string
 }
 interface AuthState {
