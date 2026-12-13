@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: todo-app
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm run start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: AUTH_GOOGLE_ID
+        sync: false
+      - key: AUTH_GOOGLE_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: todo-redis
+          property: connectionString
+
+  - type: keyvalue
+    name: todo-redis
+    plan: free
+    ipAllowList: []
