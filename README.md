@@ -1,15 +1,18 @@
 # Todo App
 
-A full-stack Next.js application with authentication (Credentials + Google OAuth), Drizzle ORM with SQLite, Redux Toolkit state management, and a block-textual UI.
+A full-stack Next.js application with authentication (Credentials + Google OAuth + Redis/Resend Email OTP password reset), Drizzle ORM with SQLite/Turso, Redux Toolkit state management, and a customizable block-textual notebook UI.
+
+**Live Demo:** [https://todo-app-6lhy.onrender.com](https://todo-app-6lhy.onrender.com)
 
 ## Tech Stack
 
 - **Framework:** Next.js 16 (App Router) + React 19 + TypeScript
-- **Database:** SQLite (`@libsql/client`) + Drizzle ORM
-- **Auth:** Auth.js v5 (`next-auth@beta`) — Credentials & Google OAuth
+- **Database:** SQLite / Turso (`@libsql/client`) + Drizzle ORM
+- **Auth:** Auth.js v5 (`next-auth@beta`) — Credentials, Google OAuth, and auto-logout on expired sessions
+- **Password Recovery:** 6-digit Email OTP backed by **Redis** (`ioredis` + Docker) & **Resend** (`resend`)
 - **Forms & Validation:** React Hook Form + Zod
 - **State Management:** Redux Toolkit
-- **Styling:** Tailwind CSS
+- **Styling & Icons:** Tailwind CSS + `react-icons`
 - **Testing:** Vitest + React Testing Library
 - **Runtime / Package Manager:** Bun
 
@@ -23,26 +26,36 @@ A full-stack Next.js application with authentication (Credentials + Google OAuth
 bun install
 ```
 
-### 2. Configure environment variables
+### 2. Start Redis (for OTP password reset)
+
+```bash
+docker compose up -d
+```
+
+### 3. Configure environment variables
 
 Create a `.env` file in the project root:
 
 ```env
-DATABASE_URL="file:local.db"
+DATABASE_URL="file:./local.db"
+# DATABASE_AUTH_TOKEN="your-turso-token" # Required only for hosted Turso
 AUTH_SECRET="your-auth-secret" # Generate with: bunx auth secret
 AUTH_GOOGLE_ID="your-google-client-id"
 AUTH_GOOGLE_SECRET="your-google-client-secret"
+REDIS_URL="redis://127.0.0.1:6379"
+RESEND_API_KEY="re_your_resend_api_key"
+RESEND_FROM_EMAIL="Todo App <onboarding@resend.dev>"
 ```
 
 > For Google OAuth, add `http://localhost:3000/api/auth/callback/google` as an authorized redirect URI in Google Cloud Console.
 
-### 3. Push the database schema
+### 4. Push the database schema
 
 ```bash
 bunx drizzle-kit push
 ```
 
-### 4. Run the development server
+### 5. Run the development server
 
 ```bash
 bun dev
@@ -59,57 +72,57 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `bun dev` | Start development server |
 | `bun run build` | Build for production |
 | `bun run start` | Start production server |
+| `bun run lint` | Run ESLint |
 | `bun run test` | Run Vitest in watch mode |
 | `bun run test:run` | Run all tests once |
-| `bunx drizzle-kit push` | Push Drizzle schema changes to SQLite |
+| `bunx drizzle-kit push` | Push Drizzle schema changes to SQLite / Turso |
 | `bunx drizzle-kit studio` | Open Drizzle Studio to inspect the database |
 
 ---
 
 ## Features & Architecture
 
-### 1. Stack & Database (Drizzle ORM + SQLite / libSQL)
-- Configured Drizzle ORM with `@libsql/client` (`DATABASE_URL=file:./local.db` in `drizzle.config.ts`).
-- Built a 3-table relational schema in `lib/db/schema.ts`:
+### 1. Stack & Database (Drizzle ORM + SQLite / Turso)
+- Configured Drizzle ORM with `@libsql/client` (`drizzle.config.ts` supports both local `file:./local.db` and hosted Turso via `DATABASE_AUTH_TOKEN`).
+- Relational schema in `lib/db/schema.ts`:
   - `users`: `id`, `username`, `email`, `password` (nullable for Google OAuth), `image`.
-  - `todos` (Boxes/Collections): `id`, `user_id`, `name` (e.g., Office, Home), `created_at`.
+  - `todos` (Lists/Collections): `id`, `user_id`, `name` (e.g., Office, Home), `created_at`.
   - `todo` (Individual Tasks): `id`, `user_id`, `todo_id` (FK to `todos.id`), `title`, `description`, `completed`, `priority`, `status`, `due_date`, `tags`, `created_at`.
+  - `password_reset_tokens`: `id`, `user_id`, `token_hash`, `expires_at`, `created_at`.
 - Defined Drizzle `relations()` (`todosRelations`, `todoRelations`) for nested queries.
 
-### 2. Authentication (Auth.js v5 / `next-auth@beta`)
-- Split Edge-safe config (`lib/auth/auth.config.ts`) from full Node config (`lib/auth/auth.ts` / `auth.ts`) so `proxy.ts` doesn't pull `libsql` into the Edge runtime.
-- Added Credentials login (accepts either username or email as `identifier`, hashed with `bcryptjs`) and Google OAuth (auto-creates user with unique username on first sign-in).
-- Kept `app/api/auth/register/route.ts` for user sign-up using shared Zod validation.
-- Added `proxy.ts` to protect `/dashboard`, `/profile`, `/settings` and redirect authenticated users away from `/login` and `/register`.
-- Added `app/page.tsx` to redirect `/` to `/dashboard` (if signed in) or `/login`.
+### 2. Authentication & Password Recovery (Auth.js v5 + Redis + Resend)
+- Split Edge-safe config (`lib/auth/auth.config.ts`, with `trustHost: true`) from full Node config (`lib/auth/auth.ts` / `auth.ts`) so `proxy.ts` doesn't pull `libsql` into the Edge runtime.
+- Credentials login (username or email, hashed with `bcryptjs`), Google OAuth (auto-creates user with unique username), and registration with **Verify Password** confirmation.
+- **2-Step Forgot Password Flow:**
+  1. `/forgot-password` sends a 6-digit OTP via **Resend** (using a themed block-textual email template in `lib/mail.ts`) and stores the SHA-256 hashed OTP in **Redis** (`10m` TTL, `60s` cooldown, max `5` attempts) before verifying via `POST /api/auth/verify-otp`.
+  2. `/reset-password` lets users set and confirm a new password (`POST /api/auth/reset-password`).
+- **Auto-logout on Expired Sessions:** `lib/apiFetch.ts` and `lib/auth/getCurrentUser.ts` automatically sign out on `401` or stale session tokens.
+- `proxy.ts` protects `/dashboard`, `/profile`, and `/settings`, and redirects authenticated users away from `/login` and `/register`.
 
 ### 3. Forms, Validation & State
 - **Shared Zod Schemas:**
-  - `lib/validations/auth.ts` (`registerSchema`, `loginSchema`).
+  - `lib/validations/auth.ts` (`loginSchema`, `registerSchema`, `registerFormSchema`, `forgotPasswordSchema`, `verifyOtpSchema`, `resetPasswordSchema`).
   - `lib/validations/todo.ts` (`createTodoSchema`, `bulkCreateTodoSchema`, `updateTodoSchema`, `boxItemSchema`, `todoItemSchema`).
-- **React Hook Form + Zod:** Wired into `app/(auth)/login/page.tsx`, `app/(auth)/register/page.tsx`, and `components/CreateTodoForm.tsx`.
-- **Redux Toolkit:** Configured per-request `store()` factory (`lib/store/store.ts`), typed hooks (`lib/store/hook.ts`), `authSlice.ts`, and `StoreProvider.tsx` (using `useState` initializer for React 19 lint compliance), hydrated from `auth()` in `app/layout.tsx`.
+- **React Hook Form + Zod:** Wired into `/login`, `/register`, `/forgot-password`, `/reset-password`, and `components/CreateTodoForm.tsx`.
+- **Redux Toolkit:** Per-request `store()` factory (`lib/store/store.ts`), typed hooks (`lib/store/hook.ts`), `authSlice.ts`, and `StoreProvider.tsx`, hydrated from `auth()` in `app/layout.tsx`.
 
-### 4. Block-Textual UI & Theme Customization
-- **Auth Pages (`app/(auth)/layout.tsx`, `login`, `register`):** Locked to the ink palette on a notebook graph-grid background, with Google sign-in button below the form.
-- **Dashboard Shell (`components/DashboardThemeShell.tsx` + `components/ColorWheelPicker.tsx`):**
-  - Top bar with a Profile Dropdown Menu (defaulting to the first letter of the user's name, or Google avatar).
-  - Interactive Color Wheel + Brightness Slider inside the dropdown (saved in browser `localStorage`, with a reset ink button) and Sign out.
+### 4. Block-Textual UI, Theme Customization, Profile & Settings
+- **Browser-Persisted Theme Across All Routes (`lib/theme.ts` + `components/ThemePrehydrateScript.tsx`):**
+  - Both Auth pages (`AuthThemeShell.tsx`) and Workspace pages (`DashboardThemeShell.tsx`) share the browser-saved color wheel + Light/Dark notebook mode with zero flash on reload.
+- **`/profile` (`components/ProfileForm.tsx`):** Avatar preview + custom Avatar URL, connected account badge (`Google OAuth` vs `Email & Password`), workspace stats (`Lists`, `Total Tasks`, `Completed`, `Completion %`, `In Progress`, `Overdue`), top `#tags`, and username updates.
+- **`/settings` (`components/SettingsPanel.tsx`):** Interactive Color Wheel + Brightness + Light/Dark toggle, Todo Defaults (`priority`, `filter`, `sort`), **Export JSON / CSV**, **Import JSON**, **Clear All Completed**, **Expand All Lists**, password change, Sign out, and Delete Account.
 
-### 5. Todo Boxes & CRUD Features
+### 5. Todo Lists & CRUD Features
 - **Lists API:** `POST /api/lists` (`app/api/lists/route.ts`) and `PATCH` / `DELETE /api/lists/[id]` (`app/api/lists/[id]/route.ts`).
-- **Todos API:** `GET` / `POST /api/todos` (`app/api/todos/route.ts`, supports single Todo and bulk Todos) and `PATCH` / `DELETE /api/todos/[id]` (`app/api/todos/[id]/route.ts`).
+- **Todos API:** `GET` / `POST /api/todos` (`app/api/todos/route.ts`, single & bulk create) and `PATCH` / `DELETE /api/todos/[id]` (`app/api/todos/[id]/route.ts`).
 - **TodoBoard (`components/TodoBoard.tsx` + `components/CreateTodoForm.tsx`):**
-  - **Boxes:** Create and delete boxes (e.g., Office, Home).
-  - **Add Todo / Todos:** Add one task with optional details (`description`, `priority`, `dueDate`, `tags`) or multiple tasks at once (one per line).
-  - **Toggle Todo:** Marks tasks completed / pending.
-  - **Update Todo:** Inline edit mode for `title`, `description`, and `priority`.
-  - **Delete Todo:** Removes individual tasks.
-  - **Filter Todos:** Filter bar for All, Pending, and Completed, with an empty state when no boxes/todos exist.
+  - Inline `+ List` creation, rename, delete confirmation, collapsible lists, completion progress bar, and `clear done`.
+  - Single or bulk todo creation, toggle complete, full inline edit (including moving between lists), drag-and-drop between lists, 5-second **Undo** toast on delete, search (`/`), `#tag` filter, `All / Pending / Today / Overdue / Completed` filters, sorting, and keyboard shortcuts (`n`, `/`, `?`, `esc`).
 
-### 6. Testing (Vitest + React Testing Library)
-- Configured `vitest.config.ts` and `tests/setup.ts`.
-- Added backend tests (`tests/backend/validations.test.ts`, `tests/backend/register.route.test.ts`) and frontend tests (`tests/frontend/login.page.test.tsx`, `tests/frontend/register.page.test.tsx`).
+### 6. Deployment & Testing
+- **Render Blueprint (`render.yaml`):** Configures the Next.js Web Service (`bun install --frozen-lockfile && bun run build`) + managed Redis (`todo-redis`).
+- **Testing (Vitest + React Testing Library):** Configured `vitest.config.mts` and `tests/setup.ts`, with backend tests (`tests/backend/`) and frontend tests (`tests/frontend/`).
 
 ---
 
@@ -117,28 +130,33 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ```text
 ├── app/
-│   ├── (auth)/          # Login & Register pages (block-textual layout)
-│   ├── dashboard/       # Protected dashboard workspace & theme shell
+│   ├── (auth)/          # Login, Register, Forgot Password & Reset Password
+│   ├── dashboard/       # Protected dashboard workspace, loading & error UI
+│   ├── profile/         # User profile & workspace stats
+│   ├── settings/        # Theme wheel, todo defaults, export/import & security
 │   ├── api/
-│   │   ├── auth/        # Auth.js [...nextauth] & /register endpoints
+│   │   ├── auth/        # Auth.js [...nextauth], register, forgot-password, verify-otp, reset-password
 │   │   ├── lists/       # Lists CRUD (/api/lists, /api/lists/[id])
-│   │   └── todos/       # Todos CRUD & bulk create (/api/todos, /api/todos/[id])
+│   │   ├── todos/       # Todos CRUD & bulk create (/api/todos, /api/todos/[id])
+│   │   └── user/        # Profile & password update endpoints
 │   ├── layout.tsx       # Root layout with Redux StoreProvider
 │   └── page.tsx         # Root redirect (/dashboard or /login)
-├── components/
-│   ├── ColorWheelPicker.tsx
-│   ├── CreateTodoForm.tsx
-│   ├── DashboardThemeShell.tsx
-│   └── TodoBoard.tsx
+├── components/          # UI shells, TodoBoard, CreateTodoForm, ProfileForm, SettingsPanel
 ├── lib/
-│   ├── auth/            # Edge-safe auth.config.ts & full auth.ts
-│   ├── db/              # Drizzle client, SQLite schema & relations
+│   ├── auth/            # Auth.js config & getCurrentUser / getAuthenticatedUserId
+│   ├── db/              # Drizzle client, SQLite/Turso schema & relations
 │   ├── store/           # Redux Toolkit store, hooks, and slices
 │   ├── validations/     # Shared Zod schemas (auth & todo)
-│   └── theme.ts         # Theme persistence & color helpers
+│   ├── apiFetch.ts      # Auto-logout 401 fetch wrapper
+│   ├── mail.ts          # Resend themed OTP email helper
+│   ├── preferences.ts   # Browser todo defaults persistence
+│   ├── redis.ts         # ioredis client
+│   └── theme.ts         # Browser theme persistence & helpers
 ├── tests/
 │   ├── backend/         # Zod & API route unit tests
 │   └── frontend/        # React component tests
-├── auth.ts              # Root Auth.js export
+├── docker-compose.yml   # Local Redis container
+├── render.yaml          # Render Blueprint (Web Service + Redis)
+├── vitest.config.mts    # Vitest ESM config
 └── proxy.ts             # Route protection middleware
 ```
