@@ -34,6 +34,7 @@ describe("RegisterPage", () => {
     await user.type(screen.getByPlaceholderText("johndoe"), "johndoe");
     await user.type(screen.getByPlaceholderText("john@example.com"), "john@example.com");
     await user.type(screen.getByPlaceholderText("min 8 characters"), "password123");
+    await user.type(screen.getByPlaceholderText("re-enter password"), "password123");
     await user.click(screen.getByRole("button", { name: /create account/i }));
 
     expect(global.fetch).toHaveBeenCalledWith("/api/auth/register", expect.any(Object));
@@ -57,8 +58,23 @@ describe("RegisterPage", () => {
     await user.type(screen.getByPlaceholderText("johndoe"), "johndoe");
     await user.type(screen.getByPlaceholderText("john@example.com"), "john@example.com");
     await user.type(screen.getByPlaceholderText("min 8 characters"), "password123");
+    await user.type(screen.getByPlaceholderText("re-enter password"), "password123");
     await user.click(screen.getByRole("button", { name: /create account/i }));
 
     expect(await screen.findByText(/username or email already in use/i)).toBeInTheDocument();
+  });
+
+  it("shows error when passwords do not match", async () => {
+    const user = userEvent.setup();
+    render(<RegisterPage />);
+
+    await user.type(screen.getByPlaceholderText("johndoe"), "johndoe");
+    await user.type(screen.getByPlaceholderText("john@example.com"), "john@example.com");
+    await user.type(screen.getByPlaceholderText("min 8 characters"), "password123");
+    await user.type(screen.getByPlaceholderText("re-enter password"), "different123");
+    await user.click(screen.getByRole("button", { name: /create account/i }));
+
+    expect(await screen.findByText(/passwords do not match/i)).toBeInTheDocument();
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 });

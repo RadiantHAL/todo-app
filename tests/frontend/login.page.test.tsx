@@ -25,7 +25,7 @@ describe("LoginPage", () => {
 
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
-    expect(await screen.findByText(/username must be at least 3 characters/i)).toBeInTheDocument();
+    expect(await screen.findByText(/username or email must be at least 3 characters/i)).toBeInTheDocument();
     expect(await screen.findByText(/password must be at least 6 characters/i)).toBeInTheDocument();
   });
 
