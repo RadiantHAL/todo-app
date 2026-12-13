@@ -6,14 +6,48 @@ import {
   type WheelColor,
 } from "@/components/ColorWheelPicker";
 
+const ACTIVE_EMAIL_KEY = "workspace-active-theme-email";
+
+function getEmailThemeKey(email?: string | null): string | null {
+  const normalized = email?.trim().toLowerCase();
+  return normalized ? `${THEME_STORAGE_KEY}:${normalized}` : null;
+}
+
+export function setActiveThemeEmail(email: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    const normalized = email?.trim().toLowerCase();
+    if (normalized) {
+      localStorage.setItem(ACTIVE_EMAIL_KEY, normalized);
+    } else {
+      localStorage.removeItem(ACTIVE_EMAIL_KEY);
+    }
+    window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let cachedThemeLookupKey: string | undefined;
 let cachedThemeRaw: string | null | undefined;
 let cachedThemeValue: WheelColor = DEFAULT_INK_COLOR;
 
-export function loadThemeFromBrowser(): WheelColor {
+export function loadThemeFromBrowser(email?: string | null): WheelColor {
   if (typeof window === "undefined") return DEFAULT_INK_COLOR;
   try {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === cachedThemeRaw) return cachedThemeValue;
+    const targetEmail = email ?? localStorage.getItem(ACTIVE_EMAIL_KEY);
+    const emailKey = getEmailThemeKey(targetEmail);
+    const lookupKey = emailKey ?? THEME_STORAGE_KEY;
+
+    const saved =
+      (emailKey ? localStorage.getItem(emailKey) : null) ??
+      localStorage.getItem(THEME_STORAGE_KEY);
+
+    if (lookupKey === cachedThemeLookupKey && saved === cachedThemeRaw) {
+      return cachedThemeValue;
+    }
+
+    cachedThemeLookupKey = lookupKey;
     cachedThemeRaw = saved;
     cachedThemeValue = saved
       ? { ...DEFAULT_INK_COLOR, ...JSON.parse(saved) }
@@ -28,20 +62,36 @@ export function getServerThemeSnapshot(): WheelColor {
   return DEFAULT_INK_COLOR;
 }
 
-export function saveThemeInBrowser(color: WheelColor): void {
+export function saveThemeInBrowser(
+  color: WheelColor,
+  email?: string | null
+): void {
   if (typeof window === "undefined") return;
   try {
-    localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(color));
+    const payload = JSON.stringify(color);
+    localStorage.setItem(THEME_STORAGE_KEY, payload);
+
+    const targetEmail = email ?? localStorage.getItem(ACTIVE_EMAIL_KEY);
+    const emailKey = getEmailThemeKey(targetEmail);
+    if (emailKey) {
+      localStorage.setItem(emailKey, payload);
+    }
+
     window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: color }));
   } catch {
     // ignore storage quota errors
   }
 }
 
-export function resetThemeInBrowser(): WheelColor {
+export function resetThemeInBrowser(email?: string | null): WheelColor {
   if (typeof window !== "undefined") {
     try {
       localStorage.removeItem(THEME_STORAGE_KEY);
+      const targetEmail = email ?? localStorage.getItem(ACTIVE_EMAIL_KEY);
+      const emailKey = getEmailThemeKey(targetEmail);
+      if (emailKey) {
+        localStorage.removeItem(emailKey);
+      }
       window.dispatchEvent(
         new CustomEvent(THEME_CHANGE_EVENT, { detail: DEFAULT_INK_COLOR })
       );
@@ -58,12 +108,20 @@ export function subscribeToBrowserTheme(
   if (typeof window === "undefined") return () => {};
 
   function handleCustom(e: Event) {
-    const detail = (e as CustomEvent<WheelColor>).detail;
-    if (detail) onChange({ ...DEFAULT_INK_COLOR, ...detail });
+    const detail = (e as CustomEvent<WheelColor | undefined>).detail;
+    if (detail) {
+      onChange({ ...DEFAULT_INK_COLOR, ...detail });
+    } else {
+      onChange(loadThemeFromBrowser());
+    }
   }
 
   function handleStorage(e: StorageEvent) {
-    if (e.key === THEME_STORAGE_KEY) {
+    if (
+      e.key === THEME_STORAGE_KEY ||
+      e.key === ACTIVE_EMAIL_KEY ||
+      e.key?.startsWith(`${THEME_STORAGE_KEY}:`)
+    ) {
       onChange(loadThemeFromBrowser());
     }
   }

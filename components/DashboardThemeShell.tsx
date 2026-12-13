@@ -18,6 +18,7 @@ import { wheelToThemeVars } from "./ColorWheelPicker";
 import {
   getServerThemeSnapshot,
   loadThemeFromBrowser,
+  setActiveThemeEmail,
   subscribeToBrowserTheme,
 } from "@/lib/theme";
 
@@ -47,13 +48,17 @@ export function DashboardThemeShell({
   const [openForPath, setOpenForPath] = useState<string | null>(null);
   const open = openForPath === pathname;
 
-  // Auto-logout if the session token is expired or no longer maps to a DB user
+  // Auto-logout if the session token is expired, or sync active user's email theme
   useEffect(() => {
     if (user.isExpired) {
       dispatch(clearUser());
       signOut({ redirectTo: "/login" });
+      return;
     }
-  }, [user.isExpired, dispatch]);
+    if (user.email) {
+      setActiveThemeEmail(user.email);
+    }
+  }, [user.isExpired, user.email, dispatch]);
 
   // Close dropdown when clicking outside or pressing Escape
   useEffect(() => {

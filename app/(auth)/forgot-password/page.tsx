@@ -36,7 +36,7 @@ export default function ForgotPasswordPage() {
     const res = await fetch("/api/auth/forgot-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...values, theme: loadThemeFromBrowser() }),
+      body: JSON.stringify({ ...values, theme: loadThemeFromBrowser(values.email) }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -57,7 +57,7 @@ export default function ForgotPasswordPage() {
     const res = await fetch("/api/auth/forgot-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: targetEmail, theme: loadThemeFromBrowser() }),
+      body: JSON.stringify({ email: targetEmail, theme: loadThemeFromBrowser(targetEmail) }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
