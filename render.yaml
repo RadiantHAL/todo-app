@@ -3,8 +3,8 @@ services:
     name: todo-app
     runtime: node
     plan: free
-    buildCommand: npm install --legacy-peer-deps && npm run build
-    startCommand: npm run start
+    buildCommand: bun install --frozen-lockfile && bun run build
+    startCommand: bun run start
     envVars:
       - key: NODE_ENV
         value: production
