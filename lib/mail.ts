@@ -1,4 +1,4 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type TransportOptions } from "nodemailer";
 
 export interface EmailTheme {
   h: number;
@@ -114,9 +114,16 @@ export async function sendOtpEmail(to: string, otp: string, theme?: EmailTheme) 
   }
 
   const transporter = nodemailer.createTransport({
-    service: "gmail",
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
     auth: { user, pass },
-  });
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
+    // Force IPv4 so cloud containers without IPv6 routing don't stall on DNS/connect
+    family: 4,
+  } as TransportOptions);
 
   await transporter.sendMail({
     from: `Todo App <${user}>`,
