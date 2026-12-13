@@ -28,6 +28,7 @@ async function generateUsername(email: string) {
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
+  trustHost: true,
 
   providers: [
     ...authConfig.providers,
