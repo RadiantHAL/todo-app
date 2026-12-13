@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import nodemailer from "nodemailer";
 
 export interface EmailTheme {
   h: number;
@@ -106,23 +106,23 @@ function buildOtpEmailHtml(otp: string, theme?: EmailTheme) {
 }
 
 export async function sendOtpEmail(to: string, otp: string, theme?: EmailTheme) {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    throw new Error("RESEND_API_KEY is missing");
+  const user = process.env.GMAIL_USER;
+  const pass = process.env.GMAIL_APP_PASSWORD;
+
+  if (!user || !pass) {
+    throw new Error("GMAIL_USER or GMAIL_APP_PASSWORD is missing");
   }
 
-  const resend = new Resend(apiKey);
-  const from = process.env.RESEND_FROM_EMAIL || "Todo App <onboarding@resend.dev>";
+  const transporter = nodemailer.createTransport({
+    service: "gmail",
+    auth: { user, pass },
+  });
 
-  const { error } = await resend.emails.send({
-    from,
+  await transporter.sendMail({
+    from: `Todo App <${user}>`,
     to,
     subject: `Your password reset OTP: ${otp}`,
     text: `Your 6-digit password reset OTP is: ${otp}\n\nThis code expires in 10 minutes. If you did not request this, you can safely ignore this email.`,
     html: buildOtpEmailHtml(otp, theme),
   });
-
-  if (error) {
-    throw new Error(error.message);
-  }
 }

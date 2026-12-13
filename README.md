@@ -1,6 +1,6 @@
 # Todo App
 
-A full-stack Next.js application with authentication (Credentials + Google OAuth + Redis/Resend Email OTP password reset), Drizzle ORM with SQLite/Turso, Redux Toolkit state management, and a customizable block-textual notebook UI.
+A full-stack Next.js application with authentication (Credentials + Google OAuth + Redis/Gmail SMTP Email OTP password reset), Drizzle ORM with SQLite/Turso, Redux Toolkit state management, and a customizable block-textual notebook UI.
 
 **Live Demo:** [https://todo-app-6lhy.onrender.com](https://todo-app-6lhy.onrender.com)
 
@@ -9,7 +9,7 @@ A full-stack Next.js application with authentication (Credentials + Google OAuth
 - **Framework:** Next.js 16 (App Router) + React 19 + TypeScript
 - **Database:** SQLite / Turso (`@libsql/client`) + Drizzle ORM
 - **Auth:** Auth.js v5 (`next-auth@beta`) — Credentials, Google OAuth, and auto-logout on expired sessions
-- **Password Recovery:** 6-digit Email OTP backed by **Redis** (`ioredis` + Docker) & **Resend** (`resend`)
+- **Password Recovery:** 6-digit Email OTP backed by **Redis** (`ioredis` + Docker) & **Gmail SMTP** (`nodemailer`)
 - **Forms & Validation:** React Hook Form + Zod
 - **State Management:** Redux Toolkit
 - **Styling & Icons:** Tailwind CSS + `react-icons`
@@ -43,8 +43,8 @@ AUTH_SECRET="your-auth-secret" # Generate with: bunx auth secret
 AUTH_GOOGLE_ID="your-google-client-id"
 AUTH_GOOGLE_SECRET="your-google-client-secret"
 REDIS_URL="redis://127.0.0.1:6379"
-RESEND_API_KEY="re_your_resend_api_key"
-RESEND_FROM_EMAIL="Todo App <onboarding@resend.dev>"
+GMAIL_USER="your-gmail@gmail.com"
+GMAIL_APP_PASSWORD="your-16-char-app-password"
 ```
 
 > For Google OAuth, add `http://localhost:3000/api/auth/callback/google` as an authorized redirect URI in Google Cloud Console.
@@ -91,11 +91,11 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
   - `password_reset_tokens`: `id`, `user_id`, `token_hash`, `expires_at`, `created_at`.
 - Defined Drizzle `relations()` (`todosRelations`, `todoRelations`) for nested queries.
 
-### 2. Authentication & Password Recovery (Auth.js v5 + Redis + Resend)
+### 2. Authentication & Password Recovery (Auth.js v5 + Redis + Gmail SMTP)
 - Split Edge-safe config (`lib/auth/auth.config.ts`, with `trustHost: true`) from full Node config (`lib/auth/auth.ts` / `auth.ts`) so `proxy.ts` doesn't pull `libsql` into the Edge runtime.
 - Credentials login (username or email, hashed with `bcryptjs`), Google OAuth (auto-creates user with unique username), and registration with **Verify Password** confirmation.
 - **2-Step Forgot Password Flow:**
-  1. `/forgot-password` sends a 6-digit OTP via **Resend** (using a themed block-textual email template in `lib/mail.ts`) and stores the SHA-256 hashed OTP in **Redis** (`10m` TTL, `60s` cooldown, max `5` attempts) before verifying via `POST /api/auth/verify-otp`.
+  1. `/forgot-password` sends a 6-digit OTP via **Gmail SMTP** (using a themed block-textual email template in `lib/mail.ts`) and stores the SHA-256 hashed OTP in **Redis** (`10m` TTL, `60s` cooldown, max `5` attempts) before verifying via `POST /api/auth/verify-otp`.
   2. `/reset-password` lets users set and confirm a new password (`POST /api/auth/reset-password`).
 - **Auto-logout on Expired Sessions:** `lib/apiFetch.ts` and `lib/auth/getCurrentUser.ts` automatically sign out on `401` or stale session tokens.
 - `proxy.ts` protects `/dashboard`, `/profile`, and `/settings`, and redirects authenticated users away from `/login` and `/register`.
@@ -148,7 +148,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 │   ├── store/           # Redux Toolkit store, hooks, and slices
 │   ├── validations/     # Shared Zod schemas (auth & todo)
 │   ├── apiFetch.ts      # Auto-logout 401 fetch wrapper
-│   ├── mail.ts          # Resend themed OTP email helper
+│   ├── mail.ts          # Nodemailer Gmail SMTP themed OTP email helper
 │   ├── preferences.ts   # Browser todo defaults persistence
 │   ├── redis.ts         # ioredis client
 │   └── theme.ts         # Browser theme persistence & helpers
