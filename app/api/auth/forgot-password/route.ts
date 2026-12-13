@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
             : "";
         return NextResponse.json(
           {
-            error: `Failed to send OTP email${detail}. Check GMAIL_USER and GMAIL_APP_PASSWORD settings.`,
+            error: `Failed to send OTP email${detail}. Check BREVO_API_KEY and BREVO_SENDER_EMAIL settings.`,
           },
           { status: 503 }
         );

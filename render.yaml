@@ -20,9 +20,9 @@ services:
         sync: false
       - key: AUTH_GOOGLE_SECRET
         sync: false
-      - key: GMAIL_USER
+      - key: BREVO_API_KEY
         sync: false
-      - key: GMAIL_APP_PASSWORD
+      - key: BREVO_SENDER_EMAIL
         sync: false
       - key: REDIS_URL
         fromService:

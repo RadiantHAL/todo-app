@@ -1,5 +1,3 @@
-import nodemailer, { type TransportOptions } from "nodemailer";
-
 export interface EmailTheme {
   h: number;
   s: number;
@@ -106,30 +104,34 @@ function buildOtpEmailHtml(otp: string, theme?: EmailTheme) {
 }
 
 export async function sendOtpEmail(to: string, otp: string, theme?: EmailTheme) {
-  const user = process.env.GMAIL_USER;
-  const pass = process.env.GMAIL_APP_PASSWORD;
+  const apiKey = process.env.BREVO_API_KEY;
+  const senderEmail = process.env.BREVO_SENDER_EMAIL || process.env.GMAIL_USER;
 
-  if (!user || !pass) {
-    throw new Error("GMAIL_USER or GMAIL_APP_PASSWORD is missing");
+  if (!apiKey || !senderEmail) {
+    throw new Error("BREVO_API_KEY or BREVO_SENDER_EMAIL is missing");
   }
 
-  const transporter = nodemailer.createTransport({
-    host: "smtp.gmail.com",
-    port: 465,
-    secure: true,
-    auth: { user, pass },
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 15_000,
-    // Force IPv4 so cloud containers without IPv6 routing don't stall on DNS/connect
-    family: 4,
-  } as TransportOptions);
-
-  await transporter.sendMail({
-    from: `Todo App <${user}>`,
-    to,
-    subject: `Your password reset OTP: ${otp}`,
-    text: `Your 6-digit password reset OTP is: ${otp}\n\nThis code expires in 10 minutes. If you did not request this, you can safely ignore this email.`,
-    html: buildOtpEmailHtml(otp, theme),
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/json",
+      "api-key": apiKey,
+    },
+    body: JSON.stringify({
+      sender: { name: "Todo App", email: senderEmail },
+      to: [{ email: to }],
+      subject: `Your password reset OTP: ${otp}`,
+      textContent: `Your 6-digit password reset OTP is: ${otp}\n\nThis code expires in 10 minutes. If you did not request this, you can safely ignore this email.`,
+      htmlContent: buildOtpEmailHtml(otp, theme),
+    }),
   });
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(
+      (errBody as { message?: string }).message ||
+        `Brevo API error (${res.status})`
+    );
+  }
 }
